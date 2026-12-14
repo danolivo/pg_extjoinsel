@@ -1630,6 +1630,39 @@ mcv_join_nullfrac(PlannerInfo *root, List *exprs)
 }
 
 /*
+ * Number of distinct values of the join keys in a relation of the given size.
+ *
+ * estimate_num_groups() takes the multi-column ndistinct of the statistics
+ * object covering the keys and never looks at the per-column ndistinct of the
+ * covered columns.  The multi-column value comes from the ANALYZE sample and
+ * is typically far too low for high-cardinality columns, while the per-column
+ * value may be exact (n_distinct attribute option).  A combination of columns
+ * has at least as many distinct values as any one of them -- the same bound
+ * estimate_num_groups() applies to its own clamp -- so use it as a floor.
+ * The per-column estimates are scaled to the restricted relation the same way,
+ * and that scaling is monotonic, so the floor commutes with it.
+ */
+static double
+mcv_join_ndistinct(PlannerInfo *root, List *exprs, double rows)
+{
+	double		nd = estimate_num_groups(root, exprs, rows, NULL, NULL);
+	ListCell   *lc;
+
+	if (list_length(exprs) < 2)
+		return nd;
+
+	foreach(lc, exprs)
+	{
+		List	   *one = list_make1(lfirst(lc));
+
+		nd = Max(nd, estimate_num_groups(root, one, rows, NULL, NULL));
+		list_free(one);
+	}
+
+	return nd;
+}
+
+/*
  * mcv_combine_extended
  *		Calculate join selectivity by combining two extended MCV lists.
  *
@@ -1715,10 +1748,10 @@ mcv_combine_extended(PlannerInfo *root, RelOptInfo *rel1, RelOptInfo *rel2,
 
 	mcv_join_side(&side1, &keys1, matches1, cache1->csel,
 				  mcv_join_nullfrac(root, exprs1),
-				  estimate_num_groups(root, exprs1, rel1->rows, NULL, NULL));
+				  mcv_join_ndistinct(root, exprs1, rel1->rows));
 	mcv_join_side(&side2, &keys2, matches2, cache2->csel,
 				  mcv_join_nullfrac(root, exprs2),
-				  estimate_num_groups(root, exprs2, rel2->rows, NULL, NULL));
+				  mcv_join_ndistinct(root, exprs2, rel2->rows));
 
 	s = mcv_join_selectivity(matchprod, nmatches, &side1, &side2);
 

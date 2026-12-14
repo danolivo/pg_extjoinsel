@@ -480,6 +480,34 @@ SELECT * FROM check_estimated_rows('select * from join_test_4 j4 join join_test_
 DROP TABLE join_test_4;
 DROP TABLE join_test_5;
 DROP TABLE join_test_6;
+-- The per-column ndistinct is a floor for the multi-column one: a sample-based
+-- multi-column ndistinct may be far below an exact per-column n_distinct.
+-- Here the tables are fully sampled, so the override stands in for that.
+CREATE TABLE join_nd_1 (t int, r int);
+CREATE TABLE join_nd_2 (t int, r int);
+INSERT INTO join_nd_1 SELECT mod(i,5) % 3, mod(i,5) FROM generate_series(1,1000) s(i);
+INSERT INTO join_nd_1 SELECT (100 + i) % 3, 100 + i FROM generate_series(1,2000) s(i);
+INSERT INTO join_nd_2 SELECT * FROM join_nd_1;
+CREATE STATISTICS join_nd_1_stats (mcv, ndistinct) ON t, r FROM join_nd_1;
+CREATE STATISTICS join_nd_2_stats (mcv, ndistinct) ON t, r FROM join_nd_2;
+ANALYZE join_nd_1, join_nd_2;
+SELECT * FROM check_estimated_rows('select * from join_nd_1 a join join_nd_2 b on (a.t = b.t and a.r = b.r)');
+ estimated | actual 
+-----------+--------
+    202000 | 202000
+(1 row)
+
+ALTER TABLE join_nd_1 ALTER COLUMN r SET (n_distinct = -1);
+ALTER TABLE join_nd_2 ALTER COLUMN r SET (n_distinct = -1);
+ANALYZE join_nd_1, join_nd_2;
+SELECT * FROM check_estimated_rows('select * from join_nd_1 a join join_nd_2 b on (a.t = b.t and a.r = b.r)');
+ estimated | actual 
+-----------+--------
+    201346 | 202000
+(1 row)
+
+DROP TABLE join_nd_1;
+DROP TABLE join_nd_2;
 -- Join estimates must not leak MCV values through a leaky operator
 CREATE TABLE priv_test_tbl (a int, b int);
 INSERT INTO priv_test_tbl SELECT mod(i,5), mod(i,10) FROM generate_series(1,100) s(i);

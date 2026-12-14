@@ -39,7 +39,12 @@ Details:
   may use only some of the columns of the statistics object. The part of
   the data not covered by the MCV is estimated from the number of distinct
   join keys (`estimate_num_groups`), so `ndistinct` statistics help:
-  create the objects as `(mcv, ndistinct)`.
+  create the objects as `(mcv, ndistinct)`. The per-column number of
+  distinct values is a floor for it: a multi-column `ndistinct` comes from
+  the ANALYZE sample and may be far below an exact per-column `n_distinct`
+  set with `ALTER TABLE ... ALTER COLUMN ... SET (n_distinct = ...)`.
+  Core `estimate_num_groups` does not apply this floor to columns covered by
+  a statistics object.
 - Join clauses derived from equivalence classes may reference different
   members of a class depending on how the query is written. The module
   picks the pair of tables with members in most classes, so the estimate
